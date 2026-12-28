@@ -59,7 +59,19 @@ public func buyStarGiftImpl(
             }
             
             let finalPrice = acceptedPrice ?? resellAmount
-            let _ = (buyGiftImpl(uniqueGift.slug, recipientPeerId, finalPrice, message.hideName, message.text, message.entities)
+            let afterGramBuySignal: Signal<Never, BuyStarGiftError> = afterGramLocalGiftsEnabled(postbox: context.account.postbox)
+            |> castError(BuyStarGiftError.self)
+            |> mapToSignal { afterGramLocalEnabled -> Signal<Never, BuyStarGiftError> in
+                if afterGramLocalEnabled {
+                    // AfterGram: insert a local-only gift card instead of buying/charging.
+                    return afterGramInsertLocalGift(account: context.account, peerId: recipientPeerId, gift: .unique(uniqueGift), text: message.text, entities: message.entities)
+                    |> castError(BuyStarGiftError.self)
+                    |> ignoreValues
+                } else {
+                    return buyGiftImpl(uniqueGift.slug, recipientPeerId, finalPrice, message.hideName, message.text, message.entities)
+                }
+            }
+            let _ = (afterGramBuySignal
             |> deliverOnMainQueue).start(error: { error in
                 guard let controller = getController() else {
                     return
@@ -143,6 +155,7 @@ public func buyStarGiftImpl(
             })
         }
         
+        let afterGramRunGate: () -> Void = {
         if resellAmount.currency == .stars, let starsContext = context.starsContext, let starsState = context.starsContext?.currentState, starsState.balance < resellAmount.amount {
             let _ = (starsTopUpOptions
              |> filter { $0 != nil }
@@ -219,6 +232,15 @@ public func buyStarGiftImpl(
         } else {
             proceed()
         }
+        }
+        let _ = (afterGramLocalGiftsEnabled(postbox: context.account.postbox)
+        |> deliverOnMainQueue).startStandalone(next: { afterGramLocalEnabled in
+            if afterGramLocalEnabled {
+                proceed()
+            } else {
+                afterGramRunGate()
+            }
+        })
     }
     
     if skipConfirmation {

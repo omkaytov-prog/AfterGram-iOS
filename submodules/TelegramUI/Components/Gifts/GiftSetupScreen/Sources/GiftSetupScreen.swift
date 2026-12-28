@@ -162,6 +162,8 @@ private final class GiftSetupScreenComponent: Component {
         private var updateDisposable: Disposable?
         
         private var optionsDisposable: Disposable?
+        private var afterGramLocalGiftsDisposable: Disposable?
+        private var afterGramLocalGiftsEnabled: Bool = false
         private(set) var options: [StarsTopUpOption] = [] {
             didSet {
                 self.optionsPromise.set(self.options)
@@ -238,6 +240,7 @@ private final class GiftSetupScreenComponent: Component {
             self.inputMediaNodeDataDisposable?.dispose()
             self.updateDisposable?.dispose()
             self.optionsDisposable?.dispose()
+            self.afterGramLocalGiftsDisposable?.dispose()
             self.giftAuctionDisposable?.dispose()
             self.giftAuctionTimer?.invalidate()
         }
@@ -535,7 +538,7 @@ private final class GiftSetupScreenComponent: Component {
                 
                 let completion = component.completion
                 
-                let signal = BotCheckoutController.InputData.fetch(context: component.context, source: source)
+                let afterGramRealSignal = BotCheckoutController.InputData.fetch(context: component.context, source: source)
                 |> `catch` { error -> Signal<BotCheckoutController.InputData, SendBotPaymentFormError> in
                     switch error {
                     case .disallowedStarGifts:
@@ -549,7 +552,20 @@ private final class GiftSetupScreenComponent: Component {
                 |> mapToSignal { inputData -> Signal<SendBotPaymentResult, SendBotPaymentFormError> in
                     return component.context.engine.payments.sendStarsPaymentForm(formId: inputData.form.id, source: source)
                 }
-                |> deliverOnMainQueue
+
+                let signal: Signal<SendBotPaymentResult, SendBotPaymentFormError>
+                if self.afterGramLocalGiftsEnabled, case let .starGift(afterGramGift, _) = component.subject {
+                    // AfterGram: insert a local-only gift card instead of sending/charging.
+                    signal = (afterGramInsertLocalGift(account: component.context.account, peerId: peerId, gift: .generic(afterGramGift), text: textInputText.string, entities: entities)
+                    |> castError(SendBotPaymentFormError.self)
+                    |> map { _ -> SendBotPaymentResult in
+                        return .done(receiptMessageId: nil, subscriptionPeerId: nil, uniqueStarGift: nil)
+                    })
+                    |> deliverOnMainQueue
+                } else {
+                    signal = afterGramRealSignal
+                    |> deliverOnMainQueue
+                }
                                 
                 let _ = signal.start(next: { [weak self] result in
                     guard let self, let controller = self.environment?.controller(), let navigationController = controller.navigationController as? NavigationController else {
@@ -683,7 +699,7 @@ private final class GiftSetupScreenComponent: Component {
                 })
             }
             
-            if starsState.balance < StarsAmount(value: finalPrice, nanos: 0) {
+            if !self.afterGramLocalGiftsEnabled, starsState.balance < StarsAmount(value: finalPrice, nanos: 0) {
                 let _ = (self.optionsPromise.get()
                 |> filter { $0 != nil }
                 |> take(1)
@@ -1097,6 +1113,14 @@ private final class GiftSetupScreenComponent: Component {
                         return
                     }
                     self.options = options
+                })
+
+                self.afterGramLocalGiftsDisposable = (afterGramLocalGiftsSettings(postbox: component.context.account.postbox)
+                |> deliverOnMainQueue).start(next: { [weak self] settings in
+                    guard let self else {
+                        return
+                    }
+                    self.afterGramLocalGiftsEnabled = settings.enabled
                 })
                 
                 if case let .starGift(gift, _) = component.subject {
