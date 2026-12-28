@@ -13,6 +13,17 @@ workflows:
           command -v bazelisk >/dev/null || brew install bazelisk
       - name: Test the guide
         script: python3 -m unittest discover -s Tests/AfterGramGuide -v
+      - name: Check required Telegram app ID and hash
+        script: |
+          if [[ -z "${TELEGRAM_API_ID:-}" || -z "${TELEGRAM_API_HASH:-}" ]]; then
+            echo "Required Telegram application build variables are missing."
+            exit 1
+          fi
+      - name: Check selected Xcode
+        script: |
+          xcode-select -p
+          xcodebuild -version
+          command -v bazelisk
       - name: Prepare build
         script: bash scripts/build-retention.sh prepare
       - name: Run native tests
