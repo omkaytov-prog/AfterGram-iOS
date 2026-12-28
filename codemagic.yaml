@@ -1,0 +1,67 @@
+workflows:
+  ios-ipa:
+    name: iOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Build IPA
+        script: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          root = Path(os.environ["CM_BUILD_DIR"])
+          os.chdir(root)
+          if (root / "Podfile").is_file():
+              subprocess.run(["pod", "install"], check=True)
+
+          candidates = []
+          for base, dirs, _ in os.walk(root):
+              dirs[:] = [d for d in dirs if d not in {".git", "Pods", ".build", "build", "DerivedData", "Carthage"}]
+              for d in list(dirs):
+                  if d.endswith((".xcworkspace", ".xcodeproj")):
+                      candidates.append(Path(base) / d)
+                      dirs.remove(d)
+          if not candidates:
+              raise SystemExit("No Xcode project or workspace was found.")
+          depth = min(len(p.relative_to(root).parts) for p in candidates)
+          candidates = [p for p in candidates if len(p.relative_to(root).parts) == depth]
+          workspaces = [p for p in candidates if p.suffix == ".xcworkspace"]
+          candidates = workspaces or candidates
+          if len(candidates) != 1:
+              raise SystemExit("Multiple Xcode projects or workspaces at the same level; a selection is required.")
+          project = candidates[0]
+          flag = "-workspace" if project.suffix == ".xcworkspace" else "-project"
+
+          def xcode_json(args):
+              result = subprocess.run(["xcodebuild", *args], capture_output=True, text=True)
+              if result.returncode:
+                  return {}
+              try:
+                  return json.loads(result.stdout[result.stdout.index("{"):])
+              except (ValueError, json.JSONDecodeError):
+                  return {}
+
+          listing = xcode_json([flag, str(project), "-list", "-json"])
+          schemes = (listing.get("workspace") or listing.get("project") or {}).get("schemes", [])
+          apps = []
+          for scheme in schemes:
+              settings = xcode_json([flag, str(project), "-scheme", scheme, "-configuration", "Release", "-sdk", "iphoneos", "-showBuildSettings", "-json"])
+              if isinstance(settings, list) and any(item.get("buildSettings", {}).get("PRODUCT_TYPE") == "com.apple.product-type.application" for item in settings):
+                  apps.append(scheme)
+          matching = [s for s in apps if s == project.stem]
+          if len(matching) == 1:
+              scheme = matching[0]
+          elif len(apps) == 1:
+              scheme = apps[0]
+          else:
+              raise SystemExit("Unable to select a unique iOS application scheme.")
+          subprocess.run(["xcode-project", "build-ipa", "--workspace" if flag == "-workspace" else "--project", str(project), "--scheme", scheme, "--config", "Release"], check=True)
+          PY
+    artifacts:
+      - build/ios/ipa/*.ipa
