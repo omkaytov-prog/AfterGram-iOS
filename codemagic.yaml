@@ -1,73 +1,21 @@
 workflows:
   ios-ipa:
-    name: iOS IPA
+    name: AfterGram iOS (Bazel)
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
-      xcode: latest
-      cocoapods: default
+      xcode: 26.6
     scripts:
-      - name: Build IPA
+      - name: Fetch project dependencies
         script: |
-          python3 - <<'PY'
-          import json
-          import os
-          import subprocess
-          from pathlib import Path
-
-          root = Path(os.environ["CM_BUILD_DIR"])
-          os.chdir(root)
-          if (root / "Podfile").is_file():
-              subprocess.run(["pod", "install"], check=True)
-
-          candidates = []
-          for base, dirs, _ in os.walk(root):
-              dirs[:] = [d for d in dirs if d not in {".git", "Pods", ".build", "build", "DerivedData", "Carthage", "node_modules", "vendor"}]
-              for d in list(dirs):
-                  if d.endswith((".xcworkspace", ".xcodeproj")):
-                      candidates.append(Path(base) / d)
-                      dirs.remove(d)
-
-          def xcode_json(args):
-              result = subprocess.run(["xcodebuild", *args], capture_output=True, text=True)
-              if result.returncode:
-                  return {}
-              try:
-                  return json.loads(result.stdout.strip())
-              except (ValueError, json.JSONDecodeError):
-                  return {}
-
-          workspace_dirs = {p.parent for p in candidates if p.suffix == ".xcworkspace"}
-          candidates = [p for p in candidates if p.suffix == ".xcworkspace" or p.parent not in workspace_dirs]
-          apps = []
-          for project in candidates:
-              flag = "-workspace" if project.suffix == ".xcworkspace" else "-project"
-              listing = xcode_json([flag, str(project), "-list", "-json"])
-              if not isinstance(listing, dict):
-                  continue
-              schemes = (listing.get("workspace") or listing.get("project") or {}).get("schemes", [])
-              for scheme in schemes:
-                  if any(word in scheme.lower() for word in ("watch", "test", "widget", "extension", "sample", "demo")):
-                      continue
-                  settings = xcode_json([flag, str(project), "-scheme", scheme, "-configuration", "Release", "-sdk", "iphoneos", "-showBuildSettings", "-json"])
-                  if not isinstance(settings, list):
-                      continue
-                  for item in settings:
-                      s = item.get("buildSettings", {})
-                      family = {v.strip() for v in s.get("TARGETED_DEVICE_FAMILY", "").split(",")}
-                      platforms = s.get("SUPPORTED_PLATFORMS", "").split()
-                      if s.get("PRODUCT_TYPE") == "com.apple.product-type.application" and "iphoneos" in platforms and family.intersection({"1", "2"}):
-                          score = (scheme.lower() == project.stem.lower(), s.get("SKIP_INSTALL") != "YES", -len(project.relative_to(root).parts))
-                          apps.append((score, project, flag, scheme))
-                          break
-          if not apps:
-              raise SystemExit("No iPhone application scheme was detected.")
-          best = max(item[0] for item in apps)
-          selected = [item for item in apps if item[0] == best]
-          if len(selected) != 1:
-              raise SystemExit("Multiple iPhone application schemes matched; selection is required.")
-          _, project, flag, scheme = selected[0]
-          subprocess.run(["xcode-project", "build-ipa", "--workspace" if flag == "-workspace" else "--project", str(project), "--scheme", scheme, "--config", "Release"], check=True)
-          PY
+          set -e
+          git submodule update --init --recursive --depth 1 --jobs 4
+          command -v bazelisk >/dev/null || brew install bazelisk
+      - name: Test the guide
+        script: python3 -m unittest discover -s Tests/AfterGramGuide -v
+      - name: Prepare and test
+        script: bash scripts/build-retention.sh prepare && bash scripts/build-retention.sh test
+      - name: Build IPA
+        script: bash scripts/build-retention.sh build
     artifacts:
-      - build/ios/ipa/*.ipa
+      - build/artifacts/TelegramRetention.ipa
