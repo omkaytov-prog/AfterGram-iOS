@@ -22,7 +22,7 @@ jobs:
           fi
   build:
     needs: prerequisites
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 350
     env:
       TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
