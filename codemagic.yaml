@@ -43,7 +43,7 @@ workflows:
               if result.returncode:
                   return {}
               try:
-                  return json.loads(result.stdout[result.stdout.index("{"):])
+                  return json.loads(result.stdout.strip())
               except (ValueError, json.JSONDecodeError):
                   return {}
 
