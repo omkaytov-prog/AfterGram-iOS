@@ -134,7 +134,7 @@ private final class AfterGramPluginsController: ViewController, UITableViewDataS
     }
     func numberOfSections(in tableView: UITableView) -> Int { return self.pluginId == nil ? 2 : 1 }
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return self.pluginId == nil && section == 0 ? 3 : self.records.count
+        return self.pluginId == nil && section == 0 ? 4 : self.records.count
     }
     func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if self.pluginId == nil && section == 0 {
@@ -152,7 +152,7 @@ private final class AfterGramPluginsController: ViewController, UITableViewDataS
         cell.detailTextLabel?.numberOfLines = 3
         if self.pluginId == nil {
             if indexPath.section == 0 {
-                cell.textLabel?.text = (self.ru ? ["Импортировать плагин", "Добавить пример Hello", "Журнал плагинов"] : ["Import Plugin", "Add Hello Example", "Plugin Logs"])[indexPath.row]
+                cell.textLabel?.text = (self.ru ? ["Импортировать плагин", "Добавить пример Hello", "Журнал плагинов", "AfterGram Studio"] : ["Import Plugin", "Add Hello Example", "Plugin Logs", "AfterGram Studio"])[indexPath.row]
                 cell.accessoryType = .disclosureIndicator
             } else {
                 let item = self.records[indexPath.row]
@@ -244,6 +244,11 @@ private final class AfterGramPluginsController: ViewController, UITableViewDataS
                     if let error = response["error"] as? String { self?.show(error) }
                     self?.reload()
                 }
+            case 3:
+                let studio = AfterGramStudioController(context: self.context, openPlugins: { [weak self] in
+                    self?.navigationController?.popViewController(animated: true)
+                })
+                self.navigationController?.pushViewController(studio, animated: !UIAccessibility.isReduceMotionEnabled)
             default:
                 self.context.account.afterGramPlugins.request(["op": "logs"]) { [weak self] response in
                     let text = (response["logs"] as? [String] ?? []).joined(separator: "\n")
