@@ -22,21 +22,11 @@ workflows:
 
           candidates = []
           for base, dirs, _ in os.walk(root):
-              dirs[:] = [d for d in dirs if d not in {".git", "Pods", ".build", "build", "DerivedData", "Carthage"}]
+              dirs[:] = [d for d in dirs if d not in {".git", "Pods", ".build", "build", "DerivedData", "Carthage", "node_modules", "vendor"}]
               for d in list(dirs):
                   if d.endswith((".xcworkspace", ".xcodeproj")):
                       candidates.append(Path(base) / d)
                       dirs.remove(d)
-          if not candidates:
-              raise SystemExit("No Xcode project or workspace was found.")
-          depth = min(len(p.relative_to(root).parts) for p in candidates)
-          candidates = [p for p in candidates if len(p.relative_to(root).parts) == depth]
-          workspaces = [p for p in candidates if p.suffix == ".xcworkspace"]
-          candidates = workspaces or candidates
-          if len(candidates) != 1:
-              raise SystemExit("Multiple Xcode projects or workspaces at the same level; a selection is required.")
-          project = candidates[0]
-          flag = "-workspace" if project.suffix == ".xcworkspace" else "-project"
 
           def xcode_json(args):
               result = subprocess.run(["xcodebuild", *args], capture_output=True, text=True)
@@ -47,20 +37,36 @@ workflows:
               except (ValueError, json.JSONDecodeError):
                   return {}
 
-          listing = xcode_json([flag, str(project), "-list", "-json"])
-          schemes = (listing.get("workspace") or listing.get("project") or {}).get("schemes", [])
+          workspace_dirs = {p.parent for p in candidates if p.suffix == ".xcworkspace"}
+          candidates = [p for p in candidates if p.suffix == ".xcworkspace" or p.parent not in workspace_dirs]
           apps = []
-          for scheme in schemes:
-              settings = xcode_json([flag, str(project), "-scheme", scheme, "-configuration", "Release", "-sdk", "iphoneos", "-showBuildSettings", "-json"])
-              if isinstance(settings, list) and any(item.get("buildSettings", {}).get("PRODUCT_TYPE") == "com.apple.product-type.application" for item in settings):
-                  apps.append(scheme)
-          matching = [s for s in apps if s == project.stem]
-          if len(matching) == 1:
-              scheme = matching[0]
-          elif len(apps) == 1:
-              scheme = apps[0]
-          else:
-              raise SystemExit("Unable to select a unique iOS application scheme.")
+          for project in candidates:
+              flag = "-workspace" if project.suffix == ".xcworkspace" else "-project"
+              listing = xcode_json([flag, str(project), "-list", "-json"])
+              if not isinstance(listing, dict):
+                  continue
+              schemes = (listing.get("workspace") or listing.get("project") or {}).get("schemes", [])
+              for scheme in schemes:
+                  if any(word in scheme.lower() for word in ("watch", "test", "widget", "extension", "sample", "demo")):
+                      continue
+                  settings = xcode_json([flag, str(project), "-scheme", scheme, "-configuration", "Release", "-sdk", "iphoneos", "-showBuildSettings", "-json"])
+                  if not isinstance(settings, list):
+                      continue
+                  for item in settings:
+                      s = item.get("buildSettings", {})
+                      family = {v.strip() for v in s.get("TARGETED_DEVICE_FAMILY", "").split(",")}
+                      platforms = s.get("SUPPORTED_PLATFORMS", "").split()
+                      if s.get("PRODUCT_TYPE") == "com.apple.product-type.application" and "iphoneos" in platforms and family.intersection({"1", "2"}):
+                          score = (scheme.lower() == project.stem.lower(), s.get("SKIP_INSTALL") != "YES", -len(project.relative_to(root).parts))
+                          apps.append((score, project, flag, scheme))
+                          break
+          if not apps:
+              raise SystemExit("No iPhone application scheme was detected.")
+          best = max(item[0] for item in apps)
+          selected = [item for item in apps if item[0] == best]
+          if len(selected) != 1:
+              raise SystemExit("Multiple iPhone application schemes matched; selection is required.")
+          _, project, flag, scheme = selected[0]
           subprocess.run(["xcode-project", "build-ipa", "--workspace" if flag == "-workspace" else "--project", str(project), "--scheme", scheme, "--config", "Release"], check=True)
           PY
     artifacts:
