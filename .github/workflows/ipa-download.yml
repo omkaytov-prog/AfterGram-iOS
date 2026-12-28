@@ -8,7 +8,20 @@ on:
       - .github/workflows/ipa-download.yml
 
 jobs:
+  prerequisites:
+    runs-on: ubuntu-latest
+    env:
+      TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+      TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+    steps:
+      - name: Check required build variables
+        run: |
+          if [[ -z "${TELEGRAM_API_ID:-}" || -z "${TELEGRAM_API_HASH:-}" ]]; then
+            echo "Required Telegram application build variables are missing."
+            exit 1
+          fi
   build:
+    needs: prerequisites
     runs-on: macos-26
     timeout-minutes: 350
     env:
@@ -38,8 +51,6 @@ jobs:
             aftergram-macos26-${{ hashFiles('versions.json', 'MODULE.bazel') }}-
       - name: Prepare
         run: bash scripts/build-retention.sh prepare
-      - name: Test iOS modules
-        run: bash scripts/build-retention.sh test
       - name: Build IPA
         run: bash scripts/build-retention.sh build
       - uses: actions/upload-artifact@v4
@@ -48,3 +59,5 @@ jobs:
           path: build/artifacts/TelegramRetention.ipa
           if-no-files-found: error
           retention-days: 7
+      - name: Test iOS modules
+        run: bash scripts/build-retention.sh test
