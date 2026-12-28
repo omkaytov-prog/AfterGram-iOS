@@ -4,7 +4,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
-      xcode: 26.6
+      xcode: "26.6"
     scripts:
       - name: Fetch project dependencies
         script: |
@@ -13,8 +13,10 @@ workflows:
           command -v bazelisk >/dev/null || brew install bazelisk
       - name: Test the guide
         script: python3 -m unittest discover -s Tests/AfterGramGuide -v
-      - name: Prepare and test
-        script: bash scripts/build-retention.sh prepare && bash scripts/build-retention.sh test
+      - name: Prepare build
+        script: bash scripts/build-retention.sh prepare
+      - name: Run native tests
+        script: bash scripts/build-retention.sh test
       - name: Build IPA
         script: bash scripts/build-retention.sh build
     artifacts:
