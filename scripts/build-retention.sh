@@ -8,8 +8,17 @@ if [[ "$(uname -s)" != Darwin ]]; then
 fi
 
 XCODE_RETENTION_VERSION="$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')"
-export DEVELOPER_DIR="/Applications/Xcode_${XCODE_RETENTION_VERSION}.app/Contents/Developer"
-test -d "$DEVELOPER_DIR"
+XCODE_PINNED_DIR="/Applications/Xcode_${XCODE_RETENTION_VERSION}.app/Contents/Developer"
+if [[ -d "$XCODE_PINNED_DIR" ]]; then
+  export DEVELOPER_DIR="$XCODE_PINNED_DIR"
+else
+  export DEVELOPER_DIR="$(xcode-select -p)"
+fi
+if [[ ! -d "$DEVELOPER_DIR" ]]; then
+  echo "Selected Xcode developer directory is unavailable: $DEVELOPER_DIR" >&2
+  exit 1
+fi
+xcodebuild -version
 export USE_BAZEL_VERSION="$(python3 -c 'import json; print(json.load(open("versions.json"))["bazel"].split(":")[0])')"
 RETENTION_BAZEL_PATH="$(command -v bazelisk)"
 export RETENTION_BAZEL_PATH
