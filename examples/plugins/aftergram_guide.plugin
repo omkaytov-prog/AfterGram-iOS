@@ -1,0 +1,115 @@
+from base_plugin import BasePlugin
+from client_utils import get_last_fragment
+from ui.alert import AlertDialogBuilder
+from ui.bulletin import BulletinHelper
+from ui.settings import Header, Text, Divider
+
+__id__ = "aftergram_guide"
+__name__ = "Академия AfterGram"
+__description__ = "Интерактивные уроки по интерфейсу и настройкам плагинов."
+__author__ = "AfterGram"
+__version__ = "1.0"
+
+
+LESSONS = (
+    {
+        "id": "settings",
+        "title": "Экран настроек",
+        "summary": "Header создаёт заголовок, а Input — поле ввода.",
+        "question": "Какой элемент создаёт поле ввода?",
+        "answers": ("Header", "Input", "Divider"),
+        "correct": 1,
+        "explanation": "Input отображает поле, значение которого сохраняется по ключу.",
+    },
+    {
+        "id": "storage",
+        "title": "Сохранение значений",
+        "summary": "get_setting(key, default) читает значение. set_setting(key, value) сохраняет его.",
+        "question": "Что передают в get_setting для первого запуска?",
+        "answers": ("Значение по умолчанию", "Название экрана", "Список диалогов"),
+        "correct": 0,
+        "explanation": "Если ключ ещё не сохранён, get_setting возвращает переданное значение по умолчанию.",
+    },
+    {
+        "id": "dialogs",
+        "title": "Диалоги",
+        "summary": "AlertDialogBuilder задаёт заголовок, содержимое и кнопки. show() показывает диалог.",
+        "question": "Как показать созданный диалог?",
+        "answers": ("set_title()", "set_message()", "show()"),
+        "correct": 2,
+        "explanation": "Методы set_* настраивают диалог, а show() открывает его.",
+    },
+    {
+        "id": "portable",
+        "title": "Переносимый интерфейс",
+        "summary": "TextView, EditText и LinearLayout описывают форму, которую клиент отображает средствами iOS.",
+        "question": "Какой вариант поддерживает переносимая форма?",
+        "answers": ("Любой Android View", "TextView и EditText", "Произвольный экран Android"),
+        "correct": 1,
+        "explanation": "Поддерживаемые элементы перечислены в документации SDK. Произвольные Android-экраны требуют переноса.",
+    },
+)
+
+
+class AfterGramGuide(BasePlugin):
+    def _done(self, lesson):
+        return bool(self.get_setting("completed_" + lesson["id"], False))
+
+    def create_settings(self):
+        completed = sum(self._done(lesson) for lesson in LESSONS)
+        rows = [
+            Header(text="Академия AfterGram"),
+            Text(text="Прогресс", subtext=f"Пройдено {completed} из {len(LESSONS)} уроков"),
+            Header(text="Уроки"),
+        ]
+        for lesson in LESSONS:
+            status = "Пройдено" if self._done(lesson) else "Урок и проверка"
+            rows.append(Text(
+                text=lesson["title"],
+                subtext=status,
+                create_sub_fragment=lambda lesson=lesson: self._lesson_rows(lesson),
+            ))
+        rows.extend([
+            Divider(text="Прогресс хранится в настройках плагина."),
+            Text(text="Сбросить прогресс", on_click=self._confirm_reset),
+        ])
+        return rows
+
+    def _lesson_rows(self, lesson):
+        return [
+            Header(text=lesson["title"]),
+            Text(text=lesson["summary"]),
+            Header(text="Проверка знаний"),
+            Text(text="Ответить на вопрос", subtext="Можно повторять", on_click=lambda _: self._quiz(lesson)),
+            Text(text="Статус", subtext="Пройдено" if self._done(lesson) else "Ещё не пройдено"),
+        ]
+
+    def _dialog(self):
+        return AlertDialogBuilder(get_last_fragment().getParentActivity())
+
+    def _quiz(self, lesson):
+        dialog = self._dialog().set_title(lesson["question"])
+
+        def answer(_, index):
+            if index == lesson["correct"]:
+                self.set_setting("completed_" + lesson["id"], True)
+                BulletinHelper.show_success(lesson["explanation"])
+            else:
+                BulletinHelper.show_info("Попробуйте ещё раз.")
+
+        dialog.set_items(lesson["answers"], answer)
+        dialog.set_negative_button("Закрыть")
+        dialog.show()
+
+    def _confirm_reset(self, _):
+        dialog = self._dialog().set_title("Сбросить прогресс?")
+        dialog.set_message("Отметки о прохождении всех уроков будут удалены.")
+
+        def reset(_, __):
+            for lesson in LESSONS:
+                self.set_setting("completed_" + lesson["id"], False)
+            BulletinHelper.show_info("Прогресс сброшен.")
+
+        dialog.set_positive_button("Сбросить", reset)
+        dialog.set_negative_button("Отмена")
+        dialog.show()
