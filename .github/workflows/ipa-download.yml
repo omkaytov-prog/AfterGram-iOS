@@ -49,6 +49,10 @@ jobs:
           key: aftergram-macos26-${{ hashFiles('versions.json', 'MODULE.bazel') }}-${{ github.run_id }}
           restore-keys: |
             aftergram-macos26-${{ hashFiles('versions.json', 'MODULE.bazel') }}-
+      - name: Install Metal toolchain
+        run: |
+          export DEVELOPER_DIR="/Applications/Xcode_26.6.app/Contents/Developer"
+          xcodebuild -downloadComponent MetalToolchain
       - name: Prepare
         run: bash scripts/build-retention.sh prepare
       - name: Build IPA
