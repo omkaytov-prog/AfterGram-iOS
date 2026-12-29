@@ -24,6 +24,10 @@ workflows:
           xcode-select -p
           xcodebuild -version
           command -v bazelisk
+      - name: Install Metal toolchain
+        script: |
+          export DEVELOPER_DIR="/Applications/Xcode_26.6.app/Contents/Developer"
+          xcodebuild -downloadComponent MetalToolchain
       - name: Prepare build
         script: bash scripts/build-retention.sh prepare
       - name: Run native tests
