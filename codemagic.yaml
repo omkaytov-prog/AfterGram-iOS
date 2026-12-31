@@ -1,0 +1,31 @@
+workflows:
+  aftergram-ios-local-gifts:
+    name: AfterGram iOS (local gifts)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: 26.6
+      vars:
+        RETENTION_RUN_TESTS: "false"
+      groups:
+        - telegram
+    cache:
+      cache_paths:
+        - $HOME/Library/Caches/AfterGramBazel
+        - $HOME/Library/Caches/AfterGramRepositories
+    scripts:
+      - name: Install bazelisk
+        script: |
+          command -v bazelisk >/dev/null 2>&1 || brew install bazelisk
+      - name: Fetch upstream submodules
+        script: git submodule update --init --recursive --depth 1 --jobs 4
+      - name: Point expected Xcode path at the selected Xcode
+        script: |
+          sudo ln -sfn "$(xcode-select -p | sed 's|/Contents/Developer$||')" /Applications/Xcode_26.6.app
+          test -d /Applications/Xcode_26.6.app/Contents/Developer
+      - name: Prepare Python runtime and build config
+        script: bash scripts/build-retention.sh prepare
+      - name: Build IPA
+        script: bash scripts/build-retention.sh build
+    artifacts:
+      - build/artifacts/TelegramRetention.ipa
